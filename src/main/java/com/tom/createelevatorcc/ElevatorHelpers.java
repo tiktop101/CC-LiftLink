@@ -18,6 +18,7 @@ import net.minecraft.world.phys.AABB;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -65,7 +66,7 @@ public final class ElevatorHelpers {
         if (coords == null) return null;
 
         ElevatorColumn column = ElevatorColumn.getOrCreate(level, coords);
-        column.gatherAll();
+        if (column.getContacts().isEmpty()) column.gatherAll();
         if (column.getContacts().isEmpty()) return null;
 
         if (be instanceof ElevatorContactBlockEntity contact) contact.columnCoords = coords;
@@ -80,7 +81,7 @@ public final class ElevatorHelpers {
         ColumnCoords coords = elevatorContraption.getGlobalColumn();
         if (coords == null) return null;
         ElevatorColumn column = ElevatorColumn.getOrCreate(level, coords);
-        column.gatherAll();
+        if (column.getContacts().isEmpty()) column.gatherAll();
         return column.getContacts().isEmpty() ? null : column;
     }
 
@@ -141,23 +142,48 @@ public final class ElevatorHelpers {
         return null;
     }
 
+    private record PulleyKey(net.minecraft.resources.ResourceKey<Level> dimension, int x, int z) {
+    }
+
+    private static final class PulleyEntry {
+        BlockPos pos;
+        long retryAt;
+    }
+
+    private static final Map<PulleyKey, PulleyEntry> PULLEY_CACHE = new HashMap<>();
+    private static final long PULLEY_RETRY_TICKS = 20;
+
     public static ElevatorPulleyBlockEntity resolvePulley(Level level, BlockPos pos) {
         BlockEntity be = level.getBlockEntity(pos);
         if (be instanceof ElevatorPulleyBlockEntity pulley) return pulley;
         ElevatorColumn column = resolveColumn(level, pos);
         if (column == null) return null;
         ColumnCoords coords = resolveCoords(level, pos, column);
-        if (coords != null) {
-            ElevatorPulleyBlockEntity pulley = resolvePulleyFromEntities(level, coords);
-            if (pulley != null) return pulley;
-            pulley = scanForPulley(level, coords.x(), coords.z(), 3);
-            if (pulley != null) return pulley;
+        if (coords == null) return null;
+
+        PulleyKey key = new PulleyKey(level.dimension(), coords.x(), coords.z());
+        long now = ElevatorCache.now();
+        PulleyEntry entry = PULLEY_CACHE.get(key);
+        if (entry != null && entry.pos != null) {
+            if (level.getBlockEntity(entry.pos) instanceof ElevatorPulleyBlockEntity cached) return cached;
+            entry.pos = null;
         }
-        for (BlockPos contactPos : column.getContacts()) {
-            ElevatorPulleyBlockEntity pulley = scanForPulley(level, contactPos.getX(), contactPos.getZ(), 3);
-            if (pulley != null) return pulley;
+        if (entry != null && now < entry.retryAt) return null;
+
+        ElevatorPulleyBlockEntity pulley = resolvePulleyFromEntities(level, coords);
+        if (pulley == null) pulley = scanForPulley(level, coords.x(), coords.z(), 3);
+
+        if (entry == null) {
+            entry = new PulleyEntry();
+            PULLEY_CACHE.put(key, entry);
         }
-        return null;
+        if (pulley != null) {
+            entry.pos = pulley.getBlockPos();
+            entry.retryAt = 0;
+        } else {
+            entry.retryAt = now + PULLEY_RETRY_TICKS;
+        }
+        return pulley;
     }
 
     public static List<ElevatorContactBlockEntity> getSortedContacts(Level level, ElevatorColumn column) {
@@ -193,10 +219,14 @@ public final class ElevatorHelpers {
     }
 
     public static ElevatorContactBlockEntity findBestContactForCabY(Level level, ElevatorColumn column, Double cabY) {
+        return findBestContact(getSortedContacts(level, column), cabY);
+    }
+
+    public static ElevatorContactBlockEntity findBestContact(List<ElevatorContactBlockEntity> contacts, Double cabY) {
         if (cabY == null) return null;
         ElevatorContactBlockEntity best = null;
         double bestDistance = Double.MAX_VALUE;
-        for (ElevatorContactBlockEntity contact : getSortedContacts(level, column)) {
+        for (ElevatorContactBlockEntity contact : contacts) {
             double distance = Math.abs(contact.getBlockPos().getY() - cabY);
             if (distance < bestDistance) {
                 bestDistance = distance;
