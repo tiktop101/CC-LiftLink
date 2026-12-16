@@ -1,35 +1,28 @@
 package com.tom.createelevatorcc;
 
-import com.simibubi.create.AllBlockEntityTypes;
 import dan200.computercraft.api.ComputerCraftAPI;
-import dan200.computercraft.api.peripheral.PeripheralCapability;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
-import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 
 @Mod(CreateElevatorCCMod.MOD_ID)
 public class CreateElevatorCCMod {
     public static final String MOD_ID = "createelevatorcc";
 
-    public CreateElevatorCCMod(IEventBus modBus) {
+    public CreateElevatorCCMod() {
+        IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         modBus.addListener(this::setup);
-        modBus.addListener(EventPriority.HIGHEST, this::registerCapabilities);
-        NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> ElevatorCache.tick());
+        MinecraftForge.EVENT_BUS.addListener((TickEvent.ServerTickEvent event) -> {
+            if (event.phase == TickEvent.Phase.END) {
+                ElevatorCache.tick();
+            }
+        });
     }
 
     private void setup(final FMLCommonSetupEvent event) {
         event.enqueueWork(() -> ComputerCraftAPI.registerGenericSource(new ElevatorMethods()));
-    }
-
-    private void registerCapabilities(final RegisterCapabilitiesEvent event) {
-        event.registerBlockEntity(
-                PeripheralCapability.get(),
-                AllBlockEntityTypes.ELEVATOR_CONTACT.get(),
-                (be, context) -> new ElevatorContactPeripheral(be)
-        );
     }
 }
