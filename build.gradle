@@ -51,6 +51,9 @@ dependencies {
     compileOnly "dev.engine-room.flywheel:flywheel-neoforge-api-${minecraft_version}:${flywheel_version}"
     localRuntime "dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}"
     implementation "com.tterrag.registrate:Registrate:${registrate_version}"
+
+    // Optional integration: Create: SubElevators (compile only, guarded at runtime)
+    compileOnly files('libs/subelevators-neoforge-1.21.1-1.0.0.jar')
 }
 
 tasks.withType(ProcessResources).configureEach {
@@ -85,6 +88,7 @@ jar {
             'Implementation-Vendor': 'Tom'
         )
     }
+    from('LICENSE.md')
 }
 
 tasks.withType(JavaCompile).configureEach {

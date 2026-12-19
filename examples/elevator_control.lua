@@ -1,6 +1,5 @@
 local args = { ... }
 local wanted = args[1]
-
 local contacts = {}
 for _, name in ipairs(peripheral.getNames()) do
   if peripheral.getType(name) == "create_elevator" then
@@ -19,7 +18,6 @@ if not p then
   print("Could not wrap " .. tostring(contactName))
   return
 end
-
 local function normalize(raw)
   if type(raw) ~= "table" then return {} end
   if type(raw.floors) == "table" then raw = raw.floors end
@@ -37,7 +35,6 @@ local function normalize(raw)
   table.sort(list, function(a, b) return a.y < b.y end)
   return list
 end
-
 local function fetch()
   local ok, state = pcall(p.getState)
   state = ok and type(state) == "table" and state or {}
@@ -45,7 +42,6 @@ local function fetch()
   local floors = ok2 and normalize(raw) or {}
   return state, floors
 end
-
 local function currentIndex(state, floors)
   local cabY = tonumber(state and state.cabY)
   if not cabY then return nil end
@@ -58,12 +54,10 @@ local function currentIndex(state, floors)
   end
   return best
 end
-
 local function floorName(floor, index)
   if floor and floor.name and floor.name ~= "" then return tostring(floor.name) end
   return tostring(index or "?")
 end
-
 local function status(state, floors)
   local cur = currentIndex(state, floors)
   local cabY = tonumber(state.cabY)
@@ -81,7 +75,6 @@ local function status(state, floors)
     targetY and string.format("%.1f", targetY) or "-",
     state.targetAvailable == false and "  (unavailable)" or ""))
 end
-
 local function floorTable(state, floors)
   local cur = currentIndex(state, floors)
   local targetY = tonumber(state.targetY)
@@ -100,7 +93,6 @@ local function floorTable(state, floors)
   end
   term.setTextColour(colours.white)
 end
-
 local function call(floor, index)
   local ok, result = pcall(p.callToY, floor.y)
   if ok then
@@ -110,7 +102,6 @@ local function call(floor, index)
     print("Error: " .. tostring(result))
   end
 end
-
 term.clear()
 term.setCursorPos(1, 1)
 print("LiftLink  " .. contactName)
@@ -118,12 +109,10 @@ term.setTextColour(colours.gray)
 print("floor number or name | u/d step | r redraw | enter status | q quit")
 term.setTextColour(colours.white)
 print("")
-
 local state, floors = fetch()
 status(state, floors)
 floorTable(state, floors)
 print("")
-
 while true do
   term.setTextColour(colours.yellow)
   write("> ")
@@ -132,14 +121,11 @@ while true do
   if not input then break end
   input = input:gsub("^%s+", ""):gsub("%s+$", "")
   local lower = input:lower()
-
   if lower == "q" or lower == "quit" or lower == "exit" then
     break
   end
-
   state, floors = fetch()
   local cur = currentIndex(state, floors)
-
   if input == "" then
     status(state, floors)
   elseif lower == "r" then
@@ -179,6 +165,5 @@ while true do
     end
   end
 end
-
 term.setTextColour(colours.white)
 print("Bye")
