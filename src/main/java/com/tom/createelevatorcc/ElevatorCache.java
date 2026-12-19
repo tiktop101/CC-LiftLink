@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 public final class ElevatorCache {
     private static final Logger LOGGER = LogUtils.getLogger();
     public record Snapshot(Map<String, Object> state, List<Map<String, Object>> floors,
@@ -24,6 +25,8 @@ public final class ElevatorCache {
     private static final class Entry {
         volatile Snapshot snapshot;
         volatile long lastAccess;
+        volatile boolean hadFloors;
+        final AtomicInteger attached = new AtomicInteger();
         double lastCabY = Double.NaN;
         long lastCabTick;
         double observedSpeed;
@@ -33,6 +36,8 @@ public final class ElevatorCache {
     private static final Map<ElevatorContactBlockEntity, Entry> ENTRIES =
             Collections.synchronizedMap(new WeakHashMap<>());
     private static final long EXPIRE_TICKS = 200;
+    private static final long IDLE_REFRESH_TICKS = 20;
+    private static final int MAX_COLD_ATTEMPTS = 3;
     private static volatile long tick;
     private ElevatorCache() {
     }
@@ -44,15 +49,19 @@ public final class ElevatorCache {
         Entry entry = entry(contact);
         entry.lastAccess = tick;
         Snapshot snapshot = entry.snapshot;
-        if (snapshot == null) {
-            try {
-                context.executeMainThreadTask(() -> {
-                    refresh(contact, entry);
-                    return null;
-                });
-            } catch (LuaException | RuntimeException ignored) {
+        if (snapshot == null || (snapshot.floors().isEmpty() && !entry.hadFloors)) {
+            for (int attempt = 0; attempt < MAX_COLD_ATTEMPTS; attempt++) {
+                try {
+                    context.executeMainThreadTask(() -> {
+                        refresh(contact, entry);
+                        return null;
+                    });
+                } catch (LuaException | RuntimeException e) {
+                    LOGGER.debug("LiftLink cold refresh failed at {}", contact.getBlockPos(), e);
+                }
+                snapshot = entry.snapshot;
+                if (snapshot != null && !snapshot.floors().isEmpty()) break;
             }
-            snapshot = entry.snapshot;
         }
         return snapshot != null ? snapshot : empty(contact);
     }
@@ -65,6 +74,15 @@ public final class ElevatorCache {
         synchronized (ENTRIES) {
             return ENTRIES.computeIfAbsent(contact, k -> new Entry());
         }
+    }
+    public static void attach(ElevatorContactBlockEntity contact) {
+        Entry entry = entry(contact);
+        entry.attached.incrementAndGet();
+        entry.lastAccess = tick;
+    }
+    public static void detach(ElevatorContactBlockEntity contact) {
+        Entry entry = entry(contact);
+        if (entry.attached.decrementAndGet() < 0) entry.attached.set(0);
     }
     public static void tick() {
         tick++;
@@ -87,8 +105,13 @@ public final class ElevatorCache {
                 continue;
             }
             if (tick - entry.lastAccess > EXPIRE_TICKS) {
-                entry.snapshot = null;
-                continue;
+                if (entry.attached.get() <= 0) {
+                    entry.snapshot = null;
+                    continue;
+                }
+                if (entry.snapshot != null && tick % IDLE_REFRESH_TICKS != 0) {
+                    continue;
+                }
             }
             refresh(contact, entry);
         }
@@ -195,6 +218,7 @@ public final class ElevatorCache {
                     state.put("plotAnchorZ", cabin.plotAnchor().getZ());
                 }
             }
+            if (!floors.isEmpty()) entry.hadFloors = true;
             entry.snapshot = new Snapshot(state, floors, nearest, cabY, speed, offset, targetY, moving);
         } catch (RuntimeException e) {
             if (entry.lastError == null || !entry.lastError.equals(e.toString()) || tick - entry.lastErrorTick >= 100) {

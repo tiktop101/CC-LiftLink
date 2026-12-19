@@ -3,6 +3,7 @@ import com.simibubi.create.content.contraptions.elevator.ElevatorContactBlockEnt
 import dan200.computercraft.api.lua.ILuaContext;
 import dan200.computercraft.api.lua.LuaException;
 import dan200.computercraft.api.lua.LuaFunction;
+import dan200.computercraft.api.peripheral.IComputerAccess;
 import dan200.computercraft.api.peripheral.IPeripheral;
 import org.jetbrains.annotations.Nullable;
 import java.util.List;
@@ -16,6 +17,14 @@ public final class ElevatorContactPeripheral implements IPeripheral {
     @Override
     public String getType() {
         return "create_elevator";
+    }
+    @Override
+    public void attach(IComputerAccess computer) {
+        ElevatorCache.attach(contact);
+    }
+    @Override
+    public void detach(IComputerAccess computer) {
+        ElevatorCache.detach(contact);
     }
     @Override
     public Object getTarget() {
